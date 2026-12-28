@@ -166,6 +166,16 @@ private fun SonicManifoldApp(viewModel: SonicViewModel) {
     ) { uri ->
         if (uri != null) viewModel.writePendingExportToUri(uri)
     }
+    val pngReportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/png")
+    ) { uri ->
+        if (uri != null) viewModel.writePendingBinaryReportToUri(uri)
+    }
+    val pdfReportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        if (uri != null) viewModel.writePendingBinaryReportToUri(uri)
+    }
     // Zero-permission SAF picker to re-import previously exported JSON acoustic models
     val jsonImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -278,6 +288,7 @@ private fun SonicManifoldApp(viewModel: SonicViewModel) {
                                 exportTargetExpId = null
                                 showExportDialog = true
                             },
+                            onRecomputeRt60 = viewModel::recomputeRt60,
                             onNavigateToLive = { currentTab = LabTab.LIVE },
                             contentBottomPadding = bottomPad
                         )
@@ -287,6 +298,9 @@ private fun SonicManifoldApp(viewModel: SonicViewModel) {
                             onNodeSizeChange = viewModel::updateNodeSize,
                             onEdgeIntensityChange = viewModel::updateEdgeIntensity,
                             onToggleAutoOrbit = viewModel::toggleAutoOrbit,
+                            onToggleTrajectory = viewModel::toggleTrajectory,
+                            onToggleTrajectoryPlayback = viewModel::toggleTrajectoryPlayback,
+                            onScrubTrajectory = viewModel::scrubTrajectoryTo,
                             onResetCamera = viewModel::triggerCameraReset,
                             onSelectNode = viewModel::selectManifoldNode,
                             onColorModeChange = viewModel::setManifoldColorMode,
@@ -329,6 +343,8 @@ private fun SonicManifoldApp(viewModel: SonicViewModel) {
                                 exportTargetExpId = null
                                 showExportDialog = true
                             },
+                            onClearAnomalyBaseline = viewModel::clearAnomalyBaseline,
+                            onRecomputeRt60 = viewModel::recomputeRt60,
                             contentBottomPadding = bottomPad
                         )
 
@@ -350,6 +366,7 @@ private fun SonicManifoldApp(viewModel: SonicViewModel) {
                             onDeleteExperiment = viewModel::deleteExperiment,
                             onToggleCompare = viewModel::toggleCompareExperiment,
                             onClearComparison = viewModel::clearComparison,
+                            onSetAnomalyBaseline = viewModel::setAnomalyBaselineFromExperiment,
                             onOpenSaveDialog = { showSaveDialog = true },
                             contentBottomPadding = bottomPad
                         )
@@ -463,6 +480,16 @@ private fun SonicManifoldApp(viewModel: SonicViewModel) {
                         putExtra(Intent.EXTRA_TEXT, body)
                     }
                     context.startActivity(Intent.createChooser(sendIntent, "Share Sound Model"))
+                }
+            },
+            onExportReport = { type, title ->
+                showExportDialog = false
+                viewModel.prepareVisualReportExport(
+                    type = type,
+                    customTitle = title
+                ) { suggestedName, _ ->
+                    if (type == "pdf") pdfReportLauncher.launch(suggestedName)
+                    else pngReportLauncher.launch(suggestedName)
                 }
             }
         )

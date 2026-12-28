@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -79,6 +80,7 @@ fun ExperimentsScreen(
     onDeleteExperiment: (Long) -> Unit,
     onToggleCompare: (Long) -> Unit,
     onClearComparison: () -> Unit,
+    onSetAnomalyBaseline: (Long) -> Unit,
     onOpenSaveDialog: () -> Unit,
     contentBottomPadding: PaddingValues,
     modifier: Modifier = Modifier
@@ -327,12 +329,15 @@ fun ExperimentsScreen(
         } else {
             items(experiments, key = { it.id }) { exp ->
                 val isSelectedForCompare = uiState.compareIds.contains(exp.id)
+                val isBaseline = uiState.anomalyBaseline?.sourceExperimentId == exp.id
                 ExperimentCard(
                     experiment = exp,
                     formattedDate = dateFormat.format(Date(exp.createdAt)),
                     isCompareSelected = isSelectedForCompare,
+                    isBaselineActive = isBaseline,
                     onLoad = { onLoadExperiment(exp.id) },
                     onCompare = { onToggleCompare(exp.id) },
+                    onSetBaseline = { onSetAnomalyBaseline(exp.id) },
                     onExportCsv = { onExportCsv(exp.id) },
                     onDelete = { pendingDelete = exp },
                     modifier = Modifier.padding(horizontal = 14.dp)
@@ -373,15 +378,21 @@ private fun ExperimentCard(
     experiment: ExperimentEntity,
     formattedDate: String,
     isCompareSelected: Boolean,
+    isBaselineActive: Boolean,
     onLoad: () -> Unit,
     onCompare: () -> Unit,
+    onSetBaseline: () -> Unit,
     onExportCsv: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     InstrumentPanel(
         modifier = modifier.fillMaxWidth(),
-        accentColor = if (isCompareSelected) SonicPalette.OrganicGreen else null,
+        accentColor = when {
+            isBaselineActive -> SonicPalette.WarmOrange
+            isCompareSelected -> SonicPalette.OrganicGreen
+            else -> null
+        },
         padding = 13.dp
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -469,7 +480,7 @@ private fun ExperimentCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 CardActionChip(
                     label = "LOAD",
@@ -481,22 +492,31 @@ private fun ExperimentCard(
                     modifier = Modifier.weight(1f)
                 )
                 CardActionChip(
-                    label = if (isCompareSelected) "SELECTED" else "COMPARE",
+                    label = if (isCompareSelected) "CMP ✓" else "CMP",
                     icon = Icons.Rounded.CompareArrows,
                     accent = SonicPalette.OrganicGreen,
                     active = isCompareSelected,
                     onClick = onCompare,
                     testTag = "compare_exp_${experiment.id}",
+                    modifier = Modifier.weight(0.95f)
+                )
+                CardActionChip(
+                    label = if (isBaselineActive) "ARMED" else "BASE",
+                    icon = Icons.Rounded.Radar,
+                    accent = SonicPalette.WarmOrange,
+                    active = isBaselineActive,
+                    onClick = onSetBaseline,
+                    testTag = "baseline_exp_${experiment.id}",
                     modifier = Modifier.weight(1f)
                 )
                 CardActionChip(
-                    label = "EXPORT",
+                    label = "EXP",
                     icon = Icons.Rounded.Download,
                     accent = SonicPalette.MutedCyan,
                     active = false,
                     onClick = onExportCsv,
                     testTag = "export_exp_${experiment.id}",
-                    modifier = Modifier.weight(0.95f)
+                    modifier = Modifier.weight(0.9f)
                 )
             }
         }

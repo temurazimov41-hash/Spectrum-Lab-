@@ -501,3 +501,118 @@ fun AcousticOrbCanvas(
         }
     }
 }
+
+/**
+ * Standard IEC 61260 1/3-Octave Real-Time Analyzer (28 bands: 31.5 Hz .. 16 kHz).
+ */
+@Composable
+fun RtaBarsCanvas(
+    rtaBands: FloatArray,
+    hasSignal: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val labelPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(175, 160, 170, 176)
+            textSize = 20f
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
+    }
+    val labels = com.example.dsp.RtaAnalyzer.LABELS
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val padBottom = 18.dp.toPx()
+        val plotH = (h - padBottom - 8.dp.toPx()).coerceAtLeast(1f)
+        val baseY = 6.dp.toPx() + plotH
+
+        // Subtle horizontal dB grid lines
+        for (i in 1..3) {
+            val gy = 6.dp.toPx() + plotH * (i / 4f)
+            drawLine(
+                color = SonicPalette.HairlineBorder.copy(alpha = 0.45f),
+                start = Offset(0f, gy),
+                end = Offset(w, gy),
+                strokeWidth = 1f
+            )
+        }
+
+        val count = com.example.dsp.RtaAnalyzer.BAND_COUNT
+        val slotW = (w - 8.dp.toPx()) / count
+        val barW = (slotW * 0.72f).coerceAtLeast(2.dp.toPx())
+
+        for (i in 0 until count) {
+            val cx = 4.dp.toPx() + slotW * i + slotW * 0.5f
+            if (i % 4 == 0 || i == count - 1) {
+                drawContext.canvas.nativeCanvas.drawText(labels[i], cx, h - 3.dp.toPx(), labelPaint)
+            }
+            if (!hasSignal || i >= rtaBands.size) continue
+            val v = rtaBands[i].coerceIn(0f, 1f)
+            val bh = v * plotH
+            val barColor = when {
+                v > 0.85f -> SonicPalette.WarmOrange
+                v > 0.55f -> SonicPalette.AmberLuminous
+                else -> SonicPalette.OrganicGreen
+            }
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(barColor.copy(alpha = 0.94f), SonicPalette.MutedCyan.copy(alpha = 0.55f)),
+                    startY = baseY - bh,
+                    endY = baseY
+                ),
+                topLeft = Offset(cx - barW * 0.5f, baseY - bh),
+                size = Size(barW, bh.coerceAtLeast(2.dp.toPx())),
+                cornerRadius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx())
+            )
+        }
+    }
+}
+
+/**
+ * Displays real FFT harmonic overtone levels (H1..H6 in dB relative to H1) with tuning cents meter.
+ */
+@Composable
+fun HarmonicsBarsCanvas(
+    harmonicsDb: FloatArray,
+    hasSignal: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val labelPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(190, 175, 184, 189)
+            textSize = 22f
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
+    }
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val padBottom = 18.dp.toPx()
+        val plotH = (h - padBottom - 8.dp.toPx()).coerceAtLeast(1f)
+        val baseY = 6.dp.toPx() + plotH
+        val count = com.example.dsp.NoteAndHarmonicDetector.HARMONIC_COUNT
+        val slotW = (w - 16.dp.toPx()) / count
+        val barW = slotW * 0.54f
+
+        for (i in 0 until count) {
+            val cx = 8.dp.toPx() + slotW * i + slotW * 0.5f
+            drawContext.canvas.nativeCanvas.drawText("H${i + 1}", cx, h - 3.dp.toPx(), labelPaint)
+            if (!hasSignal || i >= harmonicsDb.size) continue
+            val db = harmonicsDb[i].coerceIn(-60f, 6f)
+            val norm = ((db + 60f) / 60f).coerceIn(0f, 1f)
+            val bh = norm * plotH
+            val col = if (i == 0) SonicPalette.OrganicGreen else SonicPalette.AmberLuminous
+            drawRoundRect(
+                color = col.copy(alpha = 0.85f),
+                topLeft = Offset(cx - barW * 0.5f, baseY - bh),
+                size = Size(barW, bh.coerceAtLeast(2.dp.toPx())),
+                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+            )
+        }
+    }
+}
+

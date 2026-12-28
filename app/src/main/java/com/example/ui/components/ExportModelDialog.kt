@@ -21,6 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.AlertDialog
@@ -55,7 +57,8 @@ fun ExportModelDialog(
     frameCount: Int,
     onDismiss: () -> Unit,
     onSaveToFile: (format: ModelExportFormat, includeFrames: Boolean, title: String) -> Unit,
-    onShareText: (format: ModelExportFormat, includeFrames: Boolean, title: String) -> Unit
+    onShareText: (format: ModelExportFormat, includeFrames: Boolean, title: String) -> Unit,
+    onExportReport: ((type: String, title: String) -> Unit)? = null
 ) {
     var selectedFormat by remember { mutableStateOf(ModelExportFormat.TXT) }
     var includeFrames by remember { mutableStateOf(true) }
@@ -253,6 +256,69 @@ fun ExportModelDialog(
                                 fontWeight = FontWeight.Bold
                             )
                         )
+                    }
+                }
+
+                if (onExportReport != null && isActiveSession) {
+                    Text(
+                        text = "VISUAL LAB REPORT (A4)",
+                        style = SonicTextStyles.MicroTag.copy(color = SonicPalette.SoftGrey),
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(SonicPalette.OrganicGreenTint)
+                                .border(1.dp, SonicPalette.OrganicGreen.copy(alpha = 0.5f), RoundedCornerShape(13.dp))
+                                .clickable { onExportReport("png", title) }
+                                .padding(horizontal = 10.dp)
+                                .testTag("export_report_png_button"),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Image,
+                                contentDescription = "Export PNG lab report",
+                                tint = SonicPalette.OrganicGreen,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "PNG REPORT",
+                                style = SonicTextStyles.MicroTag.copy(color = SonicPalette.OrganicGreen)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(SonicPalette.AmberTint)
+                                .border(1.dp, SonicPalette.AmberLuminous.copy(alpha = 0.5f), RoundedCornerShape(13.dp))
+                                .clickable { onExportReport("pdf", title) }
+                                .padding(horizontal = 10.dp)
+                                .testTag("export_report_pdf_button"),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PictureAsPdf,
+                                contentDescription = "Export PDF lab report",
+                                tint = SonicPalette.AmberLuminous,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "PDF REPORT",
+                                style = SonicTextStyles.MicroTag.copy(color = SonicPalette.AmberLuminous)
+                            )
+                        }
                     }
                 }
             }

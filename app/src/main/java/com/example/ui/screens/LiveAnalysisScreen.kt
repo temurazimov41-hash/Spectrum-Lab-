@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FileOpen
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -89,6 +91,8 @@ fun LiveAnalysisScreen(
     onToggleGenerator: () -> Unit,
     onOpenSaveDialog: () -> Unit,
     onOpenExportDialog: () -> Unit,
+    onClearAnomalyBaseline: () -> Unit,
+    onRecomputeRt60: () -> Unit,
     contentBottomPadding: PaddingValues,
     modifier: Modifier = Modifier
 ) {
@@ -388,6 +392,90 @@ fun LiveAnalysisScreen(
             }
         }
 
+        // Real-time Statistical Anomaly Monitor (visible when baseline armed from archive)
+        if (uiState.anomalyBaseline != null) {
+            item {
+                val baseline = uiState.anomalyBaseline
+                val assessment = uiState.anomalyAssessment
+                val isAnomaly = assessment?.isAnomaly == true
+                val accent = if (isAnomaly) SonicPalette.SignalRed else SonicPalette.OrganicGreen
+                InstrumentPanel(
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                    accentColor = accent
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = if (isAnomaly) Icons.Rounded.WarningAmber else Icons.Rounded.CheckCircle,
+                                    contentDescription = if (isAnomaly) "Anomaly detected" else "Nominal signal",
+                                    tint = accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = if (isAnomaly) "ANOMALY DETECTED" else "BASELINE NOMINAL",
+                                    style = SonicTextStyles.MicroTag.copy(color = accent, fontWeight = FontWeight.Bold)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(SonicPalette.GraphiteRecessed)
+                                    .border(1.dp, SonicPalette.HairlineBorder, RoundedCornerShape(8.dp))
+                                    .clickable { onClearAnomalyBaseline() }
+                                    .padding(horizontal = 12.dp)
+                                    .testTag("live_clear_anomaly_baseline"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("CLEAR", style = SonicTextStyles.MicroTag.copy(color = SonicPalette.SoftGrey))
+                            }
+                        }
+                        Text(
+                            text = "Ref: \"${baseline.sourceTitle}\" (${baseline.sampleCount} frames · threshold z=${String.format(Locale.US, "%.2f", baseline.threshold)})",
+                            style = MaterialTheme.typography.bodySmall.copy(color = SonicPalette.SoftGrey)
+                        )
+                        if (assessment != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                MetricReadoutCell(
+                                    label = "Score z-RMS",
+                                    value = String.format(Locale.US, "%.2f", assessment.score),
+                                    unit = "σ",
+                                    accent = accent,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                MetricReadoutCell(
+                                    label = "Threshold",
+                                    value = String.format(Locale.US, "%.2f", assessment.threshold),
+                                    unit = "σ",
+                                    accent = SonicPalette.AmberLuminous,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                MetricReadoutCell(
+                                    label = "Top Drift",
+                                    value = assessment.topFeatureName,
+                                    unit = String.format(Locale.US, "%.1fσ", assessment.topFeatureZ),
+                                    accent = SonicPalette.MutedCyan,
+                                    modifier = Modifier.weight(1.2f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Local WAV / MP3 Audio File Import Panel
         item {
             CollapsibleInstrumentPanel(
@@ -538,6 +626,33 @@ fun LiveAnalysisScreen(
                     accent = SonicPalette.MutedCyan,
                     testTag = "live_gate_threshold_slider"
                 )
+                if (uiState.framesCollected >= 8) {
+                    val rt = uiState.rt60
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (rt?.isValid == true) {
+                                "RT60: ${String.format(Locale.US, "%.2fs", rt.rt60Seconds)} (${rt.method}, R²=${String.format(Locale.US, "%.2f", rt.rSquared)})"
+                            } else {
+                                "RT60: Not measured"
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(color = SonicPalette.SoftGrey),
+                            modifier = Modifier.weight(1f)
+                        )
+                        TransportButton(
+                            label = "RT60",
+                            icon = Icons.Rounded.GraphicEq,
+                            accent = SonicPalette.MutedCyan,
+                            filled = false,
+                            onClick = onRecomputeRt60,
+                            testTag = "live_measure_rt60_button",
+                            modifier = Modifier.width(108.dp)
+                        )
+                    }
+                }
             }
         }
 

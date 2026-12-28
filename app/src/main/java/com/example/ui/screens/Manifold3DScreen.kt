@@ -24,12 +24,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -65,6 +70,9 @@ fun Manifold3DScreen(
     onNodeSizeChange: (Float) -> Unit,
     onEdgeIntensityChange: (Float) -> Unit,
     onToggleAutoOrbit: () -> Unit,
+    onToggleTrajectory: () -> Unit,
+    onToggleTrajectoryPlayback: () -> Unit,
+    onScrubTrajectory: (Int) -> Unit,
     onResetCamera: () -> Unit,
     onSelectNode: (Int) -> Unit,
     onColorModeChange: (ManifoldColorMode) -> Unit,
@@ -86,6 +94,8 @@ fun Manifold3DScreen(
             edgeIntensity = uiState.edgeIntensity,
             selectedNodeIndex = uiState.selectedNodeIndex,
             autoOrbit = uiState.autoOrbit,
+            showTrajectory = uiState.showTrajectory,
+            playbackCursorIndex = uiState.playbackCursorIndex,
             colorMode = uiState.manifoldColorMode,
             resetTrigger = uiState.cameraResetCounter,
             onNodeSelected = onSelectNode,
@@ -123,7 +133,18 @@ fun Manifold3DScreen(
                 analysisState = uiState.analysisState,
                 sourceBadge = "PCA-3D",
                 trailingAction = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                        IconButton(
+                            onClick = onToggleTrajectory,
+                            modifier = Modifier.testTag("manifold_trajectory_toggle")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Timeline,
+                                contentDescription = "Toggle time trajectory path",
+                                tint = if (uiState.showTrajectory) SonicPalette.AmberLuminous else SonicPalette.SoftGrey,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
                         IconButton(
                             onClick = onToggleAutoOrbit,
                             modifier = Modifier.testTag("manifold_orbit_button")
@@ -487,7 +508,54 @@ fun Manifold3DScreen(
                 }
             }
 
-            if (selectedNode == null && !showControls && manifold.nodes.isNotEmpty()) {
+            // Compact Trajectory Timeline Scrubber & Playback Bar
+            if (manifold.nodes.size >= 2 && uiState.showTrajectory) {
+                val maxIdx = manifold.nodes.lastIndex
+                val activeIdx = if (uiState.playbackCursorIndex in 0..maxIdx) uiState.playbackCursorIndex else maxIdx
+                val activeNode = manifold.nodes.getOrNull(activeIdx)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(SonicPalette.ObsidianVoid.copy(alpha = 0.86f))
+                        .border(1.dp, SonicPalette.HairlineBorder.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(
+                        onClick = onToggleTrajectoryPlayback,
+                        modifier = Modifier.testTag("manifold_playback_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (uiState.isPlayingTrajectory) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (uiState.isPlayingTrajectory) "Pause trajectory playback" else "Play trajectory playback",
+                            tint = SonicPalette.AmberLuminous,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Slider(
+                        value = activeIdx.toFloat(),
+                        onValueChange = { onScrubTrajectory(it.toInt()) },
+                        valueRange = 0f..maxIdx.toFloat(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("manifold_trajectory_slider"),
+                        colors = SliderDefaults.colors(
+                            thumbColor = SonicPalette.AmberLuminous,
+                            activeTrackColor = SonicPalette.OrganicGreen,
+                            inactiveTrackColor = SonicPalette.GraphiteBezel
+                        )
+                    )
+                    Text(
+                        text = activeNode?.let { String.format(Locale.US, "%.1fs", it.timestampMs / 1000f) } ?: "0.0s",
+                        style = SonicTextStyles.MicroTag.copy(color = SonicPalette.WarmWhite),
+                        modifier = Modifier.padding(end = 8.dp)
+                    )
+                }
+            }
+
+            if (selectedNode == null && !showControls && manifold.nodes.isNotEmpty() && !(manifold.nodes.size >= 2 && uiState.showTrajectory)) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)

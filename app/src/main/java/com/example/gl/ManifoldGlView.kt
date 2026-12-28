@@ -25,6 +25,8 @@ fun ManifoldGlView(
     edgeIntensity: Float,
     selectedNodeIndex: Int,
     autoOrbit: Boolean,
+    showTrajectory: Boolean = true,
+    playbackCursorIndex: Int = -1,
     colorMode: com.example.math.ManifoldColorMode = com.example.math.ManifoldColorMode.FREQUENCY,
     resetTrigger: Int,
     onNodeSelected: (Int) -> Unit,
@@ -48,6 +50,12 @@ fun ManifoldGlView(
     }
     LaunchedEffect(autoOrbit) {
         renderer.autoOrbit = autoOrbit
+    }
+    LaunchedEffect(showTrajectory) {
+        renderer.showTrajectory = showTrajectory
+    }
+    LaunchedEffect(playbackCursorIndex) {
+        renderer.playbackCursorIndex = playbackCursorIndex
     }
     LaunchedEffect(colorMode) {
         renderer.colorMode = colorMode

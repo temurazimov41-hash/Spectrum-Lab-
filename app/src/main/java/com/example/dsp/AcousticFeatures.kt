@@ -34,7 +34,10 @@ data class AcousticFrame(
     val crestFactorDb: Float = 0f,     // Peak - RMS (dB)
     val pitchHz: Float = 0f,           // Fundamental F0 via autocorrelation / difference function
     val pitchConfidence: Float = 0f,   // 0..1
-    val deltaMfccNorm: Float = 0f      // L2 norm of frame-to-frame ΔMFCC
+    val deltaMfccNorm: Float = 0f,     // L2 norm of frame-to-frame ΔMFCC
+    val rtaBands: FloatArray = FloatArray(RtaAnalyzer.BAND_COUNT), // IEC 61260 1/3-octave bands (0..1)
+    val harmonicsDb: FloatArray = FloatArray(NoteAndHarmonicDetector.HARMONIC_COUNT) { -60f },
+    val thdPercent: Float = 0f
 )
 
 /**

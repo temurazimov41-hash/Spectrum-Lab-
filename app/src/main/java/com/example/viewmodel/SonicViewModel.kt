@@ -19,13 +19,20 @@ import com.example.data.ExperimentRepository
 import com.example.data.SonicDatabase
 import com.example.dsp.AcousticFrame
 import com.example.dsp.DspPipeline
+import com.example.dsp.Rt60Estimator
+import com.example.dsp.Rt60Result
 import com.example.math.AcousticEventMarker
 import com.example.math.AcousticModelExporter
 import com.example.math.AcousticModelImporter
+import com.example.math.AnomalyAssessment
+import com.example.math.AnomalyBaseline
+import com.example.math.AnomalyDetector
 import com.example.math.ManifoldColorMode
 import com.example.math.ManifoldSnapshot
 import com.example.math.ModelExportFormat
 import com.example.math.PcaEngine
+import com.example.math.VisualReportExporter
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -77,7 +84,13 @@ data class SonicUiState(
     val markers: List<AcousticEventMarker> = emptyList(),
     val generatorRunning: Boolean = false,
     val generatorMode: GeneratorMode = GeneratorMode.SINE,
-    val generatorFreqHz: Float = 440f
+    val generatorFreqHz: Float = 440f,
+    val showTrajectory: Boolean = true,
+    val isPlayingTrajectory: Boolean = false,
+    val playbackCursorIndex: Int = -1,
+    val rt60: Rt60Result? = null,
+    val anomalyBaseline: AnomalyBaseline? = null,
+    val anomalyAssessment: AnomalyAssessment? = null
 ) {
     val hasSignal: Boolean get() = currentFrame != null
 }
@@ -115,6 +128,9 @@ class SonicViewModel(application: Application) : AndroidViewModel(application) {
 
     private var pendingExportContent: String? = null
     private var pendingExportFormat: ModelExportFormat = ModelExportFormat.TXT
+    private var pendingBinaryReportType: String? = null // "png" or "pdf"
+    private var pendingBinaryTitle: String = "Sonic Manifold Report"
+    private var playbackJob: Job? = null
 
     private val audioEngine = LiveAudioEngine(
         scope = viewModelScope,
@@ -200,10 +216,13 @@ class SonicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopRecording() {
         audioEngine.stop()
-        val hasFrames = synchronized(historyLock) { frameHistory.isNotEmpty() }
+        val framesSnapshot = synchronized(historyLock) { frameHistory.toList() }
+        val hasFrames = framesSnapshot.isNotEmpty()
+        val rt60Res = if (hasFrames) Rt60Estimator.estimate(framesSnapshot) else null
         _uiState.update {
             it.copy(
-                analysisState = if (hasFrames) AnalysisState.LOADED_FILE else AnalysisState.IDLE
+                analysisState = if (hasFrames) AnalysisState.LOADED_FILE else AnalysisState.IDLE,
+                rt60 = rt60Res
             )
         }
         if (hasFrames) {
@@ -212,6 +231,7 @@ class SonicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearSession() {
+        stopTrajectoryPlayback()
         audioEngine.stop()
         resetBuffers()
         _uiState.update {
@@ -222,7 +242,10 @@ class SonicViewModel(application: Application) : AndroidViewModel(application) {
                 framesCollected = 0,
                 elapsedMs = 0L,
                 manifold = ManifoldSnapshot(),
-                selectedNodeIndex = -1
+                selectedNodeIndex = -1,
+                playbackCursorIndex = -1,
+                rt60 = null,
+                anomalyAssessment = null
             )
         }
     }
@@ -264,7 +287,180 @@ class SonicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectManifoldNode(index: Int) {
-        _uiState.update { it.copy(selectedNodeIndex = index) }
+        stopTrajectoryPlayback()
+        _uiState.update { it.copy(selectedNodeIndex = index, playbackCursorIndex = index) }
+    }
+
+    fun toggleTrajectory() {
+        _uiState.update { it.copy(showTrajectory = !it.showTrajectory) }
+    }
+
+    fun scrubTrajectoryTo(index: Int) {
+        val total = _uiState.value.manifold.nodes.size
+        if (total == 0) return
+        val clamped = index.coerceIn(0, total - 1)
+        val frame = synchronized(historyLock) { frameHistory.elementAtOrNull(clamped) }
+        _uiState.update {
+            it.copy(
+                playbackCursorIndex = clamped,
+                selectedNodeIndex = clamped,
+                currentFrame = frame ?: it.currentFrame
+            )
+        }
+    }
+
+    fun toggleTrajectoryPlayback() {
+        if (_uiState.value.isPlayingTrajectory) {
+            stopTrajectoryPlayback()
+            return
+        }
+        val nodes = _uiState.value.manifold.nodes
+        if (nodes.size < 2) {
+            _events.tryEmit("Need at least 2 manifold nodes to play trajectory.")
+            return
+        }
+        _uiState.update { it.copy(isPlayingTrajectory = true, showTrajectory = true) }
+        val startIdx = if (_uiState.value.playbackCursorIndex in 0 until nodes.lastIndex) {
+            _uiState.value.playbackCursorIndex
+        } else 0
+        playbackJob?.cancel()
+        playbackJob = viewModelScope.launch {
+            for (idx in startIdx..nodes.lastIndex) {
+                val frame = synchronized(historyLock) { frameHistory.elementAtOrNull(idx) }
+                _uiState.update {
+                    it.copy(
+                        playbackCursorIndex = idx,
+                        selectedNodeIndex = idx,
+                        currentFrame = frame ?: it.currentFrame
+                    )
+                }
+                delay(75L)
+            }
+            _uiState.update { it.copy(isPlayingTrajectory = false) }
+        }
+    }
+
+    private fun stopTrajectoryPlayback() {
+        playbackJob?.cancel()
+        playbackJob = null
+        if (_uiState.value.isPlayingTrajectory) {
+            _uiState.update { it.copy(isPlayingTrajectory = false) }
+        }
+    }
+
+    fun recomputeRt60() {
+        val framesSnapshot = synchronized(historyLock) { frameHistory.toList() }
+        val res = Rt60Estimator.estimate(framesSnapshot)
+        _uiState.update { it.copy(rt60 = res) }
+        _events.tryEmit(
+            if (res.isValid) "RT60 estimated: ${String.format(java.util.Locale.US, "%.2fs", res.rt60Seconds)} (${res.method})"
+            else res.message
+        )
+    }
+
+    fun setAnomalyBaselineFromExperiment(experimentId: Long) {
+        viewModelScope.launch {
+            val loaded = repository.loadExperimentFrames(experimentId)
+            if (loaded == null || loaded.second.size < 4) {
+                _events.tryEmit("Baseline requires an experiment with at least 4 frames.")
+                return@launch
+            }
+            val (exp, frames) = loaded
+            val baseline = withContext(Dispatchers.Default) {
+                AnomalyDetector.fitBaseline(exp.id, exp.title, frames)
+            }
+            if (baseline == null) {
+                _events.tryEmit("Failed to fit anomaly baseline.")
+                return@launch
+            }
+            val latestAssessment = _uiState.value.currentFrame?.let { AnomalyDetector.evaluate(it, baseline) }
+            _uiState.update {
+                it.copy(
+                    anomalyBaseline = baseline,
+                    anomalyAssessment = latestAssessment
+                )
+            }
+            _events.tryEmit("Anomaly baseline set: \"${exp.title}\" (threshold z=${String.format(java.util.Locale.US, "%.2f", baseline.threshold)})")
+        }
+    }
+
+    fun clearAnomalyBaseline() {
+        _uiState.update { it.copy(anomalyBaseline = null, anomalyAssessment = null) }
+        _events.tryEmit("Anomaly detection baseline cleared.")
+    }
+
+    fun prepareVisualReportExport(
+        type: String, // "png" or "pdf"
+        customTitle: String,
+        onReady: (suggestedFilename: String, mimeType: String) -> Unit
+    ) {
+        val snapshotFrames = synchronized(historyLock) { frameHistory.toList() }
+        if (snapshotFrames.isEmpty()) {
+            _events.tryEmit("No analyzed audio data to export report.")
+            return
+        }
+        val state = _uiState.value
+        val title = customTitle.trim().ifBlank {
+            if (state.sourceMetadata.sourceType == "MICROPHONE") "Live Acoustic Report"
+            else state.sourceMetadata.sourceName.substringBeforeLast('.')
+        }
+        val safeName = title.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "sonic_report" }
+        pendingBinaryReportType = type
+        pendingBinaryTitle = title
+        val mime = if (type == "pdf") "application/pdf" else "image/png"
+        onReady("${safeName}_report.$type", mime)
+    }
+
+    fun writePendingBinaryReportToUri(uri: Uri) {
+        val type = pendingBinaryReportType ?: return
+        val title = pendingBinaryTitle
+        val state = _uiState.value
+        val framesSnapshot = synchronized(historyLock) { frameHistory.toList() }
+        if (framesSnapshot.isEmpty()) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val gramCopy = synchronized(spectrogramLock) {
+                    spectrogramBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                }
+                try {
+                    getApplication<Application>().contentResolver.openOutputStream(uri)?.use { stream ->
+                        if (type == "pdf") {
+                            VisualReportExporter.writePdf(
+                                outputStream = stream,
+                                title = title,
+                                metadata = state.sourceMetadata,
+                                config = state.config,
+                                frames = framesSnapshot,
+                                manifold = state.manifold,
+                                spectrogramBitmap = gramCopy,
+                                splOffsetDb = state.splOffsetDb,
+                                markers = state.markers
+                            )
+                        } else {
+                            VisualReportExporter.writePng(
+                                outputStream = stream,
+                                title = title,
+                                metadata = state.sourceMetadata,
+                                config = state.config,
+                                frames = framesSnapshot,
+                                manifold = state.manifold,
+                                spectrogramBitmap = gramCopy,
+                                splOffsetDb = state.splOffsetDb,
+                                markers = state.markers
+                            )
+                        }
+                    } ?: error("Unable to open output stream.")
+                } finally {
+                    gramCopy.recycle()
+                }
+            }.onSuccess {
+                pendingBinaryReportType = null
+                _events.tryEmit("Saved visual lab report (.${type.uppercase()}).")
+            }.onFailure { err ->
+                _events.tryEmit("Report export failed: ${err.message ?: "I/O error"}")
+            }
+        }
     }
 
     fun toggleSpectrumFreeze() {
@@ -443,6 +639,9 @@ class SonicViewModel(application: Application) : AndroidViewModel(application) {
                         clusterCount = _uiState.value.clusterCount
                     )
                 }
+                val rt60Res = withContext(Dispatchers.Default) {
+                    Rt60Estimator.estimate(analyzed.frames)
+                }
                 _uiState.update {
                     it.copy(
                         analysisState = AnalysisState.LOADED_FILE,
@@ -454,6 +653,9 @@ class SonicViewModel(application: Application) : AndroidViewModel(application) {
                         elapsedMs = analyzed.metadata.durationMs,
                         importProgress = 1f,
                         manifold = snapshot,
+                        rt60 = rt60Res,
+                        playbackCursorIndex = -1,
+                        selectedNodeIndex = -1,
                         spectrogramVersion = it.spectrogramVersion + 1L
                     )
                 }
@@ -528,6 +730,9 @@ class SonicViewModel(application: Application) : AndroidViewModel(application) {
 
             val parsedWindow = runCatching { WindowType.valueOf(exp.windowType) }
                 .getOrDefault(WindowType.HANN)
+            val rt60Res = withContext(Dispatchers.Default) {
+                Rt60Estimator.estimate(frames)
+            }
 
             _uiState.update {
                 it.copy(
@@ -547,10 +752,12 @@ class SonicViewModel(application: Application) : AndroidViewModel(application) {
                     ),
                     currentFrame = frames.lastOrNull(),
                     peakHoldBands = peakHold.copyOf(),
+                    rt60 = rt60Res,
+                    playbackCursorIndex = -1,
+                    selectedNodeIndex = -1,
                     framesCollected = frames.size,
                     elapsedMs = exp.durationMs,
                     manifold = computedManifold,
-                    selectedNodeIndex = -1,
                     spectrogramVersion = it.spectrogramVersion + 1L
                 )
             }
@@ -724,12 +931,15 @@ class SonicViewModel(application: Application) : AndroidViewModel(application) {
 
         pushSpectrogramColumn(bands)
 
+        val anomaly = _uiState.value.anomalyBaseline?.let { AnomalyDetector.evaluate(frame, it) }
+
         _uiState.update { st ->
             if (st.isSpectrumFrozen) {
                 st.copy(
                     spectrogramVersion = st.spectrogramVersion + 1L,
                     framesCollected = totalFrames,
-                    elapsedMs = frame.timestampMs
+                    elapsedMs = frame.timestampMs,
+                    anomalyAssessment = anomaly
                 )
             } else {
                 st.copy(
@@ -737,7 +947,8 @@ class SonicViewModel(application: Application) : AndroidViewModel(application) {
                     peakHoldBands = peakHold.copyOf(),
                     spectrogramVersion = st.spectrogramVersion + 1L,
                     framesCollected = totalFrames,
-                    elapsedMs = frame.timestampMs
+                    elapsedMs = frame.timestampMs,
+                    anomalyAssessment = anomaly
                 )
             }
         }
@@ -856,6 +1067,7 @@ class SonicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        stopTrajectoryPlayback()
         audioEngine.stop()
         signalGenerator.stop()
         super.onCleared()

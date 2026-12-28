@@ -178,6 +178,9 @@ class DspPipeline(initialConfig: AnalysisConfig) {
         )
 
         val pitch = PitchDetector.detect(samples, config.sampleRate)
+        val rtaBands = RtaAnalyzer.computeBands(powerBuffer, config.sampleRate, n)
+        val harmonicFund = if (pitch.confidence >= 0.45f && pitch.freqHz >= 45f) pitch.freqHz else descriptors.dominantFreqHz
+        val harmonics = NoteAndHarmonicDetector.analyzeHarmonics(harmonicFund, magnitudeBuffer, config.sampleRate, n)
         val mfcc = mfccExtractor.extract(powerBuffer)
 
         var deltaNorm = 0f
@@ -244,7 +247,10 @@ class DspPipeline(initialConfig: AnalysisConfig) {
             crestFactorDb = crestFactorDb,
             pitchHz = pitch.freqHz,
             pitchConfidence = pitch.confidence,
-            deltaMfccNorm = deltaNorm
+            deltaMfccNorm = deltaNorm,
+            rtaBands = rtaBands,
+            harmonicsDb = harmonics.relativeDb,
+            thdPercent = harmonics.thdPercent
         )
     }
 

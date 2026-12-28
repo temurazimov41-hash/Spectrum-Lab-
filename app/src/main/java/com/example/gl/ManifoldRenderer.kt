@@ -38,6 +38,12 @@ class ManifoldRenderer : GLSurfaceView.Renderer {
     var autoOrbit: Boolean = true
 
     @Volatile
+    var showTrajectory: Boolean = true
+
+    @Volatile
+    var playbackCursorIndex: Int = -1
+
+    @Volatile
     var colorMode: com.example.math.ManifoldColorMode = com.example.math.ManifoldColorMode.FREQUENCY
     private var uploadedColorMode = com.example.math.ManifoldColorMode.FREQUENCY
 
@@ -255,14 +261,36 @@ class ManifoldRenderer : GLSurfaceView.Renderer {
             drawLines(edgeVertexBuffer, edgeVertexCount, globalAlpha = edgeIntensity, lineWidth = 1.8f)
         }
 
-        // 3. Temporal trajectory curve connecting sequential frames
-        if (trajVertexCount > 0) {
-            drawLines(
-                trajVertexBuffer,
-                trajVertexCount,
-                globalAlpha = (0.35f + edgeIntensity * 0.55f).coerceAtMost(0.95f),
-                lineWidth = 2.6f
-            )
+        // 3. Temporal trajectory curve connecting sequential frames (highlights active playback segment)
+        if (showTrajectory && trajVertexCount > 0) {
+            val totalEdges = trajVertexCount / 2
+            val cursor = playbackCursorIndex
+            if (cursor in 0 until totalEdges) {
+                val activeVerts = ((cursor + 1) * 2).coerceIn(0, trajVertexCount)
+                drawLinesRange(
+                    trajVertexBuffer,
+                    startVertex = 0,
+                    count = activeVerts,
+                    globalAlpha = 0.96f,
+                    lineWidth = 3.4f
+                )
+                if (activeVerts < trajVertexCount) {
+                    drawLinesRange(
+                        trajVertexBuffer,
+                        startVertex = activeVerts,
+                        count = trajVertexCount - activeVerts,
+                        globalAlpha = 0.22f,
+                        lineWidth = 1.6f
+                    )
+                }
+            } else {
+                drawLines(
+                    trajVertexBuffer,
+                    trajVertexCount,
+                    globalAlpha = (0.38f + edgeIntensity * 0.52f).coerceAtMost(0.95f),
+                    lineWidth = 2.8f
+                )
+            }
         }
 
         // 4. Glowing PCA manifold nodes
@@ -305,6 +333,16 @@ class ManifoldRenderer : GLSurfaceView.Renderer {
     }
 
     private fun drawLines(buffer: FloatBuffer?, count: Int, globalAlpha: Float, lineWidth: Float) {
+        drawLinesRange(buffer, 0, count, globalAlpha, lineWidth)
+    }
+
+    private fun drawLinesRange(
+        buffer: FloatBuffer?,
+        startVertex: Int,
+        count: Int,
+        globalAlpha: Float,
+        lineWidth: Float
+    ) {
         if (buffer == null || count <= 0) return
         GLES20.glUseProgram(lineProgram)
         GLES20.glUniformMatrix4fv(lineMvpHandle, 1, false, mvpMatrix, 0)
@@ -320,7 +358,7 @@ class ManifoldRenderer : GLSurfaceView.Renderer {
         GLES20.glEnableVertexAttribArray(lineColorHandle)
         GLES20.glVertexAttribPointer(lineColorHandle, 4, GLES20.GL_FLOAT, false, stride, buffer)
 
-        GLES20.glDrawArrays(GLES20.GL_LINES, 0, count)
+        GLES20.glDrawArrays(GLES20.GL_LINES, startVertex, count)
 
         GLES20.glDisableVertexAttribArray(linePosHandle)
         GLES20.glDisableVertexAttribArray(lineColorHandle)
