@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">Sonic Manifold</string>
+    <string name="nav_spectrum">SPECTRUM</string>
+    <string name="nav_manifold">MANIFOLD</string>
+    <string name="nav_live">LIVE LAB</string>
+    <string name="nav_experiments">ARCHIVE</string>
+    <string name="action_start">START</string>
+    <string name="action_pause">PAUSE</string>
+    <string name="action_resume">RESUME</string>
+    <string name="action_stop">STOP</string>
+    <string name="action_import_audio">IMPORT WAV / MP3</string>
+    <string name="action_save_experiment">SAVE SESSION</string>
+    <string name="action_export_csv">EXPORT CSV</string>
+    <string name="action_compare">COMPARE</string>
+    <string name="action_delete">DELETE</string>
+    <string name="action_grant_mic">GRANT MIC ACCESS</string>
+    <string name="action_reset_camera">RESET CAM</string>
+    <string name="permission_mic_title">Microphone Access Required</string>
+    <string name="permission_mic_body">Live acoustic research requires direct audio input via AudioRecord to compute real-time FFT, MFCC, and 3D PCA coordinates on device. No audio leaves your phone.</string>
+    <string name="idle_awaiting_signal">AWAITING SIGNAL INPUT</string>
+    <string name="idle_awaiting_hint">Tap Start in Live Lab or import a WAV/MP3 recording to compute real FFT, MFCC, and PCA features.</string>
+    <string name="cd_lab_banner">Acoustic manifold laboratory artwork</string>
+</resources>

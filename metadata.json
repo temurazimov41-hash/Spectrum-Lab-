@@ -1,0 +1,6 @@
+{
+  "name": "Sonic Manifold AI",
+  "description": "Native Android acoustic research platform with real-time FFT spectrum, spectrogram, MFCC extraction, PCA 3D OpenGL ES manifold, WAV/MP3 analysis, and Room experiment archive.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
